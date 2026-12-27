@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI yordamchi</title>
+<style>
+:root{--bg:#eef4ef;--card:#fff;--text:#17231a;--main:#2e7d32}
+@media(prefers-color-scheme:dark){:root{--bg:#121a15;--card:#1f2b23;--text:#edf4ee;color-scheme:dark}}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);max-width:720px;margin:auto;padding:16px}
+input,textarea,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin:5px 0;border:1px solid var(--main);border-radius:8px;background:var(--card);color:var(--text)}
+button{background:var(--main);color:#fff;cursor:pointer}
+.msg{background:var(--card);padding:12px;border-radius:8px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<h1>AI yordamchi</h1>
+<input id="key" type="password" placeholder="Gemini API kalitingiz">
+<div id="chat"></div>
+<textarea id="q" rows="3" placeholder="Masalan: kalkulyator sayti faylini yasab ber"></textarea>
+<button id="send">Yuborish</button>
+<script>
+const $ = id => document.getElementById(id);
+const history = [];
+try { $("key").value = localStorage.getItem("gkey") || ""; } catch (e) {}
+
+function add(text) {
+  const d = document.createElement("div");
+  d.className = "msg";
+  d.textContent = text;
+  $("chat").append(d);
+  return d;
+}
+
+$("send").onclick = async () => {
+  const key = $("key").value.trim(), q = $("q").value.trim();
+  if (!key || !q) return alert("Kalit va savolni yozing");
+  try { localStorage.setItem("gkey", key); } catch (e) {}
+  add("Siz: " + q);
+  const wait = add("O‘ylayapman...");
+  $("send").disabled = true;
+  history.push({ role: "user", parts: [{ text: q }] });
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: 'Sen o‘zbek tilidagi yordamchisan. Faqat JSON qaytar: {"javob":"...","fayllar":[{"nom":"index.html","matn":"..."}]}. Fayl so‘ralmasa fayllar bo‘sh bo‘lsin.' }] },
+        contents: history,
+        generationConfig: { responseMimeType: "application/json" }
+      })
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error.message);
+    const raw = data.candidates[0].content.parts.map(p => p.text || "").join("");
+    const out = JSON.parse(raw);
+    history.push({ role: "model", parts: [{ text: raw }] });
+    wait.textContent = "AI: " + out.javob;
+    for (const f of out.fayllar || []) {
+      const b = document.createElement("button");
+      b.textContent = "Yuklab olish: " + f.nom;
+      b.onclick = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([f.matn], { type: "text/plain" }));
+        a.download = f.nom;
+        a.click();
+      };
+      wait.append(b);
+    }
+    $("q").value = "";
+  } catch (e) {
+    history.pop();
+    wait.textContent = "Xatolik: " + e.message;
+  }
+  $("send").disabled = false;
+};
+</script>
+</body>
+</html>
