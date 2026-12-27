@@ -3,50 +3,172 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI yordamchi</title>
+<title>Finex AI</title>
 <style>
-:root{--bg:#eef4ef;--card:#fff;--text:#17231a;--main:#2e7d32}
-@media(prefers-color-scheme:dark){:root{--bg:#121a15;--card:#1f2b23;--text:#edf4ee;color-scheme:dark}}
-body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);max-width:720px;margin:auto;padding:16px}
-input,textarea,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin:5px 0;border:1px solid var(--main);border-radius:8px;background:var(--card);color:var(--text)}
-button{background:var(--main);color:#fff;cursor:pointer}
-.msg{background:var(--card);padding:12px;border-radius:8px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+:root{--bg:#f6f7fb;--side:#e9ebf4;--card:#fff;--text:#1b1d29;--line:#d4d7e6;--main:#5b4be0}
+@media(prefers-color-scheme:dark){:root{--bg:#14151d;--side:#0f1016;--card:#1f212d;--text:#eceefa;--line:#313446;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
+button,input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+button{cursor:pointer}
+.main-btn{background:var(--main);color:#fff;border:0}
+aside{width:260px;background:var(--side);padding:12px;display:flex;flex-direction:column;gap:8px}
+#list{flex:1;overflow:auto}
+.row{display:flex;gap:4px;margin-bottom:4px}
+.row button{background:none;border:0;text-align:left}
+.row .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.row.on{background:var(--card);border-radius:10px}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{display:flex;gap:8px;align-items:center;padding:10px}
+header b{flex:1;font-size:20px}
+#menu{display:none}
+#chat{flex:1;overflow:auto;padding:12px}
+.msg,.hello,footer{max-width:760px;margin:0 auto 14px;width:100%}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.me{background:var(--card);padding:12px 16px;border-radius:16px}
+.hello{text-align:center;margin-top:18vh;font-size:28px}
+.file{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;background:var(--card)}
+.file button{margin-right:6px}
+iframe{width:100%;height:360px;border:0;background:#fff;margin-top:8px;border-radius:8px}
+footer{padding:0 12px 12px}
+#q{width:100%;resize:none}
+.tools{display:flex;gap:8px;margin-top:6px;align-items:center}
+.tools span{flex:1;font-size:13px;overflow:hidden}
+@media(max-width:700px){aside{position:fixed;inset:0 auto 0 0;z-index:2;display:none}aside.open{display:flex}#menu{display:block}}
 </style>
 </head>
 <body>
-<h1>AI yordamchi</h1>
-<input id="key" type="password" placeholder="Gemini API kalitingiz">
-<div id="chat"></div>
-<textarea id="q" rows="3" placeholder="Masalan: kalkulyator sayti faylini yasab ber"></textarea>
-<button id="send">Yuborish</button>
+<aside id="side">
+  <button class="main-btn" id="new">+ Yangi chat</button>
+  <div id="list"></div>
+  <input id="key" type="password" placeholder="Gemini API kaliti">
+</aside>
+<main>
+  <header>
+    <button id="menu">☰</button><b>Finex AI</b>
+    <select id="model">
+      <option value="gemini-flash-lite-latest">Tez</option>
+      <option value="gemini-flash-latest">Aqlli</option>
+    </select>
+  </header>
+  <div id="chat"></div>
+  <footer>
+    <textarea id="q" rows="3" placeholder="Nima yasab beray?"></textarea>
+    <div class="tools">
+      <button id="clip">📎 Rasm</button><span id="pic"></span>
+      <button class="main-btn" id="send">Yuborish</button>
+    </div>
+    <input id="img" type="file" accept="image/*" hidden>
+  </footer>
+</main>
 <script>
 const $ = id => document.getElementById(id);
-const history = [];
-try { $("key").value = localStorage.getItem("gkey") || ""; } catch (e) {}
+const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls || ""; e.textContent = text || ""; return e; };
+const load = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let chats = [];
+try { chats = JSON.parse(load("chats", "[]")); } catch (e) {}
+let cur = null, image = null;
+$("key").value = load("gkey", "");
+$("key").onchange = () => keep("gkey", $("key").value.trim());
+const save = () => keep("chats", JSON.stringify(chats));
 
-function add(text) {
-  const d = document.createElement("div");
-  d.className = "msg";
-  d.textContent = text;
-  $("chat").append(d);
-  return d;
+function drawList() {
+  $("list").textContent = "";
+  for (const c of chats) {
+    const row = el("div", "row" + (c === cur ? " on" : ""));
+    const open = el("button", "t", c.title);
+    open.onclick = () => { cur = c; $("side").classList.remove("open"); draw(); };
+    const del = el("button", "", "✕");
+    del.onclick = () => {
+      if (del.textContent === "✕") { del.textContent = "O‘chirilsinmi?"; return; }
+      chats = chats.filter(x => x !== c);
+      if (cur === c) cur = null;
+      save(); draw();
+    };
+    row.append(open, del);
+    $("list").append(row);
+  }
 }
 
-$("send").onclick = async () => {
+function fileBox(f) {
+  const box = el("div", "file");
+  box.append(el("div", "", "📄 " + f.nom));
+  const dl = el("button", "", "Yuklab olish");
+  dl.onclick = () => {
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([f.matn]));
+    a.download = f.nom;
+    a.click();
+  };
+  box.append(dl);
+  if (/\.(html|svg)$/i.test(f.nom)) {
+    const see = el("button", "", "Ko‘rish");
+    see.onclick = () => {
+      const old = box.querySelector("iframe");
+      if (old) return old.remove();
+      const frame = el("iframe");
+      frame.sandbox = "allow-scripts";
+      frame.srcdoc = f.matn;
+      box.append(frame);
+    };
+    box.append(see);
+  }
+  return box;
+}
+
+function draw() {
+  drawList();
+  const chat = $("chat");
+  chat.textContent = "";
+  if (!cur) return chat.append(el("div", "hello", "Salom! Nima yaratamiz?"));
+  for (const m of cur.msgs) {
+    const d = el("div", "msg" + (m.role === "user" ? " me" : ""), m.text);
+    for (const f of m.files || []) d.append(fileBox(f));
+    chat.append(d);
+  }
+  chat.scrollTop = chat.scrollHeight;
+}
+
+$("new").onclick = () => { cur = null; $("side").classList.remove("open"); draw(); };
+$("menu").onclick = e => { e.stopPropagation(); $("side").classList.toggle("open"); };
+$("chat").onclick = () => $("side").classList.remove("open");
+$("clip").onclick = () => $("img").click();
+$("img").onchange = () => {
+  const file = $("img").files[0];
+  if (!file) return;
+  if (file.size > 4e6) return $("pic").textContent = "Rasm 4 MB dan kichik bo‘lsin";
+  const r = new FileReader();
+  r.onload = () => { image = { mimeType: file.type, data: r.result.split(",")[1] }; $("pic").textContent = file.name; };
+  r.readAsDataURL(file);
+};
+
+const RULES = 'Sen Finex AI yordamchisisan, o‘zbek tilida javob berasan. Faqat JSON qaytar: {"javob":"...","fayllar":[{"nom":"...","matn":"..."}]}. Foydalanuvchi biror narsa yasashni so‘rasa, to‘liq ishlaydigan fayl yasa. Sayt va o‘yinlar bitta html faylda bo‘lsin. Rasm so‘rasa, svg fayl chiz. jar yoki exe yasay olmasang, ochiq ayt.';
+
+async function send() {
   const key = $("key").value.trim(), q = $("q").value.trim();
-  if (!key || !q) return alert("Kalit va savolni yozing");
-  try { localStorage.setItem("gkey", key); } catch (e) {}
-  add("Siz: " + q);
-  const wait = add("O‘ylayapman...");
+  if (!key) { $("side").classList.add("open"); return $("key").focus(); }
+  if (!q || $("send").disabled) return;
+  if (!cur) { cur = { title: q.slice(0, 40), msgs: [] }; chats.unshift(cur); }
+  const chat = cur, pic = image;
+  chat.msgs.push({ role: "user", text: q });
+  const contents = chat.msgs.filter(m => m.role !== "error").map(m => ({
+    role: m.role,
+    parts: [{ text: m.raw || m.text }]
+  }));
+  if (pic) contents[contents.length - 1].parts.push({ inlineData: pic });
+  $("q").value = ""; image = null; $("pic").textContent = ""; $("img").value = "";
+  draw();
+  $("chat").append(el("div", "msg", "Yasayapman..."));
   $("send").disabled = true;
-  history.push({ role: "user", parts: [{ text: q }] });
   try {
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent", {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + $("model").value + ":generateContent", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: 'Sen o‘zbek tilidagi yordamchisan. Faqat JSON qaytar: {"javob":"...","fayllar":[{"nom":"index.html","matn":"..."}]}. Fayl so‘ralmasa fayllar bo‘sh bo‘lsin.' }] },
-        contents: history,
+        systemInstruction: { parts: [{ text: RULES }] },
+        contents,
         generationConfig: { responseMimeType: "application/json" }
       })
     });
@@ -54,26 +176,21 @@ $("send").onclick = async () => {
     if (!r.ok) throw new Error(data.error.message);
     const raw = data.candidates[0].content.parts.map(p => p.text || "").join("");
     const out = JSON.parse(raw);
-    history.push({ role: "model", parts: [{ text: raw }] });
-    wait.textContent = "AI: " + out.javob;
-    for (const f of out.fayllar || []) {
-      const b = document.createElement("button");
-      b.textContent = "Yuklab olish: " + f.nom;
-      b.onclick = () => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([f.matn], { type: "text/plain" }));
-        a.download = f.nom;
-        a.click();
-      };
-      wait.append(b);
-    }
-    $("q").value = "";
+    chat.msgs.push({ role: "model", text: out.javob, files: out.fayllar, raw });
   } catch (e) {
-    history.pop();
-    wait.textContent = "Xatolik: " + e.message;
+    chat.msgs.pop();
+    $("q").value = q;
+    save(); draw();
+    $("chat").append(el("div", "msg", "Xatolik: " + e.message));
+    $("send").disabled = false;
+    return;
   }
   $("send").disabled = false;
-};
+  save(); draw();
+}
+$("send").onclick = send;
+$("q").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
+draw();
 </script>
 </body>
 </html>
